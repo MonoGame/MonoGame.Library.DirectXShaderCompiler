@@ -1,0 +1,3 @@
+[submodule "dxc"]
+	path = dxc
+	url = git@github.com:microsoft/DirectXShaderCompiler.git
