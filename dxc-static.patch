@@ -1,0 +1,237 @@
+diff --git a/tools/clang/tools/dxcompiler/CMakeLists.txt b/tools/clang/tools/dxcompiler/CMakeLists.txt
+index d88e3d7a1..95c32f1f2 100644
+--- a/tools/clang/tools/dxcompiler/CMakeLists.txt
++++ b/tools/clang/tools/dxcompiler/CMakeLists.txt
+@@ -124,7 +124,22 @@ if (MSVC)
+   find_package(DiaSDK REQUIRED) # Used for constants and declarations.
+ endif (MSVC)
+ 
+-add_clang_library(dxcompiler SHARED ${SOURCES})
++# MonoGame Start
++
++option(DXC_BUILD_STATIC_LIB "Build as a static library instead of a shared library." OFF)
++if (DXC_BUILD_STATIC_LIB)
++  list(REMOVE_ITEM SOURCES DXCompiler.def DXCompiler.rc)
++  set(DXCOMPILER_LIB_TYPE STATIC)
++else()
++  set(DXCOMPILER_LIB_TYPE SHARED)
++endif()
++add_clang_library(dxcompiler ${DXCOMPILER_LIB_TYPE} ${SOURCES})
++if (DXC_BUILD_STATIC_LIB)
++  target_compile_definitions(dxcompiler PRIVATE DXC_STATIC_LIBRARY "DXC_API_IMPORT=")
++endif()
++
++# MonoGame End
++
+ add_dependencies(dxcompiler TablegenHLSLOptions) 
+ if (MSVC)
+   # No DxcEtw on non-Windows platforms.
+@@ -151,7 +166,9 @@ set_target_properties(dxcompiler
+   VERSION ${LIBCLANG_LIBRARY_VERSION}
+   DEFINE_SYMBOL _CINDEX_LIB_)
+ 
+-if (WIN32)
++if (DXC_BUILD_STATIC_LIB) # MonoGame
++  set(install_dest ARCHIVE DESTINATION lib${LLVM_LIBDIR_SUFFIX})
++elseif (WIN32)
+   set(install_dest RUNTIME DESTINATION bin)
+ else()
+   set(install_dest LIBRARY DESTINATION lib${LLVM_LIBDIR_SUFFIX})
+@@ -161,6 +178,86 @@ install(TARGETS dxcompiler
+   ${install_dest}
+   COMPONENT dxcompiler)
+ 
++# MonoGame Start
++
++# This gathers all the linked dependencies and combines them into a single dxcompiler.lib.
++function(dxc_static_collect_dependencies)
++
++  set(_queue dxcompiler)
++  set(_seen)
++  set(_static_targets)
++  set(_static_files)
++  
++  while (_queue)
++    list(GET _queue 0 _item)
++    list(REMOVE_AT _queue 0)
++    if (_item MATCHES "^\\$<LINK_ONLY:([^>]+)>$")
++      set(_item "${CMAKE_MATCH_1}")
++    elseif (_item MATCHES "^\\$<")
++      continue()
++    endif()
++    list(FIND _seen "${_item}" _index)
++    if (NOT _index EQUAL -1)
++      continue()
++    endif()
++    list(APPEND _seen "${_item}")
++
++    if (TARGET "${_item}")
++      get_target_property(_aliased "${_item}" ALIASED_TARGET)
++      if (_aliased)
++        list(APPEND _queue "${_aliased}")
++        continue()
++      endif()
++      get_target_property(_type "${_item}" TYPE)
++      if (_type STREQUAL "STATIC_LIBRARY")
++        list(APPEND _static_targets "${_item}")
++        get_target_property(_link "${_item}" LINK_LIBRARIES)
++        if (_link)
++          list(APPEND _queue ${_link})
++        endif()
++      endif()
++      if (_type STREQUAL "STATIC_LIBRARY" OR _type STREQUAL "INTERFACE_LIBRARY")
++        get_target_property(_iface "${_item}" INTERFACE_LINK_LIBRARIES)
++        if (_iface)
++          list(APPEND _queue ${_iface})
++        endif()
++      endif()
++    elseif (IS_ABSOLUTE "${_item}" AND EXISTS "${_item}"
++            AND _item MATCHES "\\.(lib|a)$")
++      list(APPEND _static_files "${_item}")
++    else()
++      if (_item MATCHES "^(LLVM|clang|dxc|SPIRV)")
++        message(WARNING "dxcompiler static library: dependency '${_item}' is not a target")
++      endif()
++    endif()
++    
++  endwhile()
++
++  list(REMOVE_ITEM _static_targets dxcompiler)
++  if (_static_targets)
++    add_dependencies(dxcompiler ${_static_targets})
++  endif()
++
++  set(_content "$<TARGET_FILE:dxcompiler>\n")
++  foreach (_target ${_static_targets})
++    string(APPEND _content "$<TARGET_FILE:${_target}>\n")
++  endforeach()
++  foreach (_file ${_static_files})
++    string(APPEND _content "${_file}\n")
++  endforeach()
++  file(GENERATE
++       OUTPUT "${CMAKE_BINARY_DIR}/dxcompiler-static-libs-$<CONFIG>.txt"
++       CONTENT "${_content}")
++  list(LENGTH _static_targets _count)
++  message(STATUS "dxcompiler static library: ${_count} dependent static libraries")
++endfunction()
++
++if (DXC_BUILD_STATIC_LIB)
++  cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL dxc_static_collect_dependencies)
++endif()
++
++# MonoGame End
++
+ add_custom_target(install-dxcompiler
+   DEPENDS dxcompiler
+   COMMAND "${CMAKE_COMMAND}"
+diff --git a/tools/clang/tools/dxcompiler/DXCompiler.cpp b/tools/clang/tools/dxcompiler/DXCompiler.cpp
+index c7ffcbffa..04ba65512 100644
+--- a/tools/clang/tools/dxcompiler/DXCompiler.cpp
++++ b/tools/clang/tools/dxcompiler/DXCompiler.cpp
+@@ -19,6 +19,9 @@
+ #ifdef LLVM_ON_WIN32
+ #include "dxcetw.h"
+ #endif
++#ifdef DXC_STATIC_LIBRARY // MonoGame
++#include <mutex>
++#endif
+ 
+ namespace hlsl {
+ HRESULT SetupRegistryPassForHLSL();
+@@ -29,7 +32,7 @@ HRESULT SetupRegistryPassForPIX();
+ // __declspec(nothrow)
+ #pragma warning(disable : 4290)
+ 
+-#if defined(LLVM_ON_WIN32) && !defined(DXC_DISABLE_ALLOCATOR_OVERRIDES)
++#if defined(LLVM_ON_WIN32) && !defined(DXC_DISABLE_ALLOCATOR_OVERRIDES) && !defined(DXC_STATIC_LIBRARY) // MonoGame
+ // operator new and friends.
+ void *__CRTDECL operator new(std::size_t size) noexcept(false) {
+   void *ptr = DxcNew(size);
+@@ -82,7 +85,36 @@ Cleanup:
+   }
+   return hr;
+ }
+-#if defined(LLVM_ON_UNIX)
++
++// MonoGame Start
++#if defined(DXC_STATIC_LIBRARY)
++
++static std::once_flag g_DxcStaticInitOnce;
++static HRESULT g_DxcStaticInitResult = E_FAIL;
++
++HRESULT DxcStaticEnsureInitialized() 
++{
++  std::call_once(g_DxcStaticInitOnce, [] { g_DxcStaticInitResult = InitMaybeFail(); });  
++  return g_DxcStaticInitResult;
++}
++
++extern "C" void DxcStaticShutdown()
++{
++  if (FAILED(g_DxcStaticInitResult))
++    return;
++	
++  g_DxcStaticInitResult = E_FAIL;
++  DxcSetThreadMallocToDefault();
++  ::hlsl::options::cleanupHlslOptTable();
++  ::llvm::sys::fs::CleanupPerThreadFileSystem();
++  ::llvm::llvm_shutdown();
++  DxcClearThreadMalloc();
++  DxcCleanupThreadMalloc();
++}
++
++#elif defined(LLVM_ON_UNIX)
++// MonoGame End
++
+ HRESULT __attribute__((constructor)) DllMain() { return InitMaybeFail(); }
+ 
+ void __attribute__((destructor)) DllShutdown() {
+diff --git a/tools/clang/tools/dxcompiler/dxcapi.cpp b/tools/clang/tools/dxcompiler/dxcapi.cpp
+index d4e85bc35..dfd4d24b2 100644
+--- a/tools/clang/tools/dxcompiler/dxcapi.cpp
++++ b/tools/clang/tools/dxcompiler/dxcapi.cpp
+@@ -11,7 +11,9 @@
+ 
+ #include "dxc/Support/WinIncludes.h"
+ 
+-#ifdef _WIN32
++#if defined(DXC_STATIC_LIBRARY) // MonoGame
++#define DXC_API_IMPORT
++#elif defined(_WIN32)
+ #define DXC_API_IMPORT __declspec(dllexport)
+ #else
+ #define DXC_API_IMPORT __attribute__((visibility("default")))
+@@ -40,6 +42,18 @@ HRESULT CreateDxcContainerBuilder(REFIID riid, _Out_ LPVOID *ppv);
+ HRESULT CreateDxcLinker(REFIID riid, _Out_ LPVOID *ppv);
+ HRESULT CreateDxcPdbUtils(REFIID riid, _Out_ LPVOID *ppv);
+ 
++#ifdef DXC_STATIC_LIBRARY // MonoGame
++HRESULT DxcStaticEnsureInitialized();
++#define DXC_STATIC_ENSURE_INITIALIZED()                                        \
++  do {                                                                         \
++    HRESULT initHr = DxcStaticEnsureInitialized();                             \
++    if (FAILED(initHr))                                                        \
++      return initHr;                                                           \
++  } while (0)
++#else
++#define DXC_STATIC_ENSURE_INITIALIZED() ((void)0)
++#endif
++
+ namespace hlsl {
+ void CreateDxcContainerReflection(IDxcContainerReflection **ppResult);
+ void CreateDxcLinker(IDxcContainerReflection **ppResult);
+@@ -112,6 +126,7 @@ DXC_API_IMPORT HRESULT __stdcall DxcCreateInstance(REFCLSID rclsid, REFIID riid,
+   if (ppv == nullptr) {
+     return E_POINTER;
+   }
++  DXC_STATIC_ENSURE_INITIALIZED(); // MonoGame
+ 
+   HRESULT hr = S_OK;
+   DxcEtw_DXCompilerCreateInstance_Start();
+@@ -128,6 +143,7 @@ DXC_API_IMPORT HRESULT __stdcall DxcCreateInstance2(IMalloc *pMalloc,
+   if (ppv == nullptr) {
+     return E_POINTER;
+   }
++  DXC_STATIC_ENSURE_INITIALIZED(); // MonoGame
+ #ifdef DXC_DISABLE_ALLOCATOR_OVERRIDES
+   if (pMalloc != DxcGetThreadMallocNoRef()) {
+     return E_INVALIDARG;

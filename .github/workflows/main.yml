@@ -1,0 +1,84 @@
+# MonoGame - Copyright (C) MonoGame Foundation, Inc
+
+# Run the set of hosted smoke tests on a successful build
+
+name: Build DirectXShaderCompiler
+
+on: [push, pull_request, workflow_dispatch]
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+ 
+# So we can push a tag
+permissions:
+  contents: write
+  
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: win-x64
+            os: windows-2022
+            os_archs: ""
+          - name: linux-x64
+            os: ubuntu-24.04
+            os_archs: ""
+          - name: osx-universal
+            os: macos-latest
+            os_archs: "x86_64;arm64"
+            
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install Ninja for Mac
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Build DXC
+        shell: bash
+        run: ./build.sh "${{ matrix.name }}" "${{ matrix.os_archs }}"
+        
+      - name: Upload the final install folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: dxc-static-${{ matrix.name }}
+          path: install/
+          
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Download the platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dxc-static-*
+          path: combined/
+          merge-multiple: true
+          
+      - name: Upload the combined artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dxc-static-all
+          path: combined/
+          
+      - name: Create a zip on tag push
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          cd combined
+          zip -r ../dxc-static-all.zip .
+          
+      - name: Publish the release on tag push
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dxc-static-all.zip
