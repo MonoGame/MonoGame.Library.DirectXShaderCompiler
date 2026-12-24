@@ -49,14 +49,20 @@ jobs:
       - name: Install VS2022 ATL for ARM64
         if: matrix.name == 'win-arm64'
         shell: pwsh
+        timeout-minutes: 30
         run: |
           $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
           $vsPath = & "$installer\vswhere.exe" -latest -property installationPath
-          $p = Start-Process -FilePath "$installer\setup.exe" -Wait -PassThru -NoNewWindow -ArgumentList @(
+          $p = Start-Process -FilePath "$installer\setup.exe" -PassThru -NoNewWindow -ArgumentList @(
             'modify', '--installPath', "`"$vsPath`"",
             '--add', 'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL.ARM64',
             '--quiet', '--norestart', '--nocache')
+          $p.WaitForExit()
+          Write-Host "Installer exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
+          $atl = Get-ChildItem "$vsPath\VC\Tools\MSVC\14.44.*\atlmfc\include\atlbase.h" -ErrorAction SilentlyContinue
+          if (-not $atl) { Write-Error "atlbase.h not found for MSVC 14.44 after install"; exit 1 }
+          Write-Host "ATL installed: $($atl.FullName)"
 
       - name: Build DXC
         shell: bash
