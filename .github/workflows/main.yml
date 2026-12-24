@@ -23,6 +23,9 @@ jobs:
           - name: win-x64
             os: windows-2022
             os_archs: ""
+          - name: win-arm64
+            os: windows-11-arm
+            os_archs: ""	    
           - name: linux-x64
             os: ubuntu-24.04
             os_archs: ""
