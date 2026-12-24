@@ -16,6 +16,15 @@ LIB_OUT_DIR="$INSTALL_DIR/lib/$PLATFORM_NAME"
 is_windows() { [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; }
 is_macos()   { [[ "$OSTYPE" == darwin* ]]; }
 
+# Check the registry for the machines architecture.
+host_is_arm64() 
+{
+  [[ "${RUNNER_ARCH:-}" == "ARM64" ]] && return 0
+  local arch
+  arch="$(MSYS_NO_PATHCONV=1 reg query "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" /v PROCESSOR_ARCHITECTURE 2>/dev/null | tr -d '\r' | awk '/PROCESSOR_ARCHITECTURE/ {print $NF}' || true)"
+  [[ "$arch" == "ARM64" ]]
+}
+
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -82,7 +91,7 @@ if is_windows; then
   VS_ARCH=x64
   if [[ "$PLATFORM_NAME" == "win-arm64" ]]; then
     VS_ARCH=ARM64
-    if [[ "${PROCESSOR_ARCHITECTURE:-}" != "ARM64" && "${PROCESSOR_ARCHITEW6432:-}" != "ARM64" ]]; then
+    if ! host_is_arm64; then
       die "win-arm64 must be built on an ARM64 windows machine."
     fi
   fi
