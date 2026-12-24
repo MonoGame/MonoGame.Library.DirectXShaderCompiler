@@ -1,7 +1,5 @@
 # MonoGame - Copyright (C) MonoGame Foundation, Inc
 
-# Run the set of hosted smoke tests on a successful build
-
 name: Build DirectXShaderCompiler
 
 on: [push, pull_request, workflow_dispatch]
@@ -37,7 +35,7 @@ jobs:
 
     steps:
       - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
           fetch-depth: 0
@@ -69,7 +67,7 @@ jobs:
         run: ./build.sh "${{ matrix.name }}" "${{ matrix.os_archs }}"
         
       - name: Upload the final install folder
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: dxc-static-${{ matrix.name }}
           path: install/
@@ -80,14 +78,14 @@ jobs:
     
     steps:
       - name: Download the platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           pattern: dxc-static-*
           path: combined/
           merge-multiple: true
           
       - name: Upload the combined artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: dxc-static-all
           path: combined/
