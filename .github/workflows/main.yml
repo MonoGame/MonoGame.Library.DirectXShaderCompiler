@@ -25,7 +25,7 @@ jobs:
             os_archs: ""
           - name: win-arm64
             os: windows-11-arm
-            os_archs: ""	    
+            os_archs: ""
           - name: linux-x64
             os: ubuntu-24.04
             os_archs: ""
@@ -57,7 +57,7 @@ jobs:
             '--add', 'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL.ARM64',
             '--quiet', '--norestart', '--nocache')
           if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
-	  
+
       - name: Build DXC
         shell: bash
         run: ./build.sh "${{ matrix.name }}" "${{ matrix.os_archs }}"
