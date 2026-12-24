@@ -46,6 +46,18 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ninja
 
+      - name: Install VS2022 ATL for ARM64
+        if: matrix.name == 'win-arm64'
+        shell: pwsh
+        run: |
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vsPath = & "$installer\vswhere.exe" -latest -property installationPath
+          $p = Start-Process -FilePath "$installer\setup.exe" -Wait -PassThru -NoNewWindow -ArgumentList @(
+            'modify', '--installPath', "`"$vsPath`"",
+            '--add', 'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL.ARM64',
+            '--quiet', '--norestart', '--nocache')
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
+	  
       - name: Build DXC
         shell: bash
         run: ./build.sh "${{ matrix.name }}" "${{ matrix.os_archs }}"
