@@ -37,6 +37,9 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
+      - name: Disable CRLF conversion
+        run: git config --global core.autocrlf false
+
       - name: Checkout repository with submodules
         uses: actions/checkout@v5
         with:
@@ -84,9 +87,16 @@ jobs:
         uses: actions/download-artifact@v5
         with:
           pattern: dxc-static-*
-          path: combined/
-          merge-multiple: true
-          
+          path: artifacts/
+
+      - name: Combine the platform artifacts
+        run: |
+          mkdir -p combined/lib
+          cp -R artifacts/dxc-static-linux-x64/. combined/
+          for d in artifacts/dxc-static-*; do
+            cp -R "$d/lib/." combined/lib/
+          done
+
       - name: Upload the combined artifact
         uses: actions/upload-artifact@v5
         with:
