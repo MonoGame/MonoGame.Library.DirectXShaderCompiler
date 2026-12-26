@@ -32,14 +32,26 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
 # Catch any unexpected platform names.
 case "$PLATFORM_NAME" in
-  local|win-x64|win-arm64|linux-x64|osx-universal) ;;
+  local|win-x64|win-arm64|linux-x64|linux-arm64|osx-universal) ;;
   *)
-  die "Unknown platform name '$PLATFORM_NAME'. Expected one of: win-x64, win-arm64, linux-x64, osx-universal, local."
+  die "Unknown platform name '$PLATFORM_NAME'. Expected one of: win-x64, win-arm64, linux-x64, linux-arm64, osx-universal, local."
   ;;
 esac
+
+# Windows must be built on Windows.
 if [[ "$PLATFORM_NAME" == win-* ]] && ! is_windows; then
   die "'$PLATFORM_NAME' must be built on Windows."
 fi
+
+# Linux must be built on Linux with the correct matching architecture.
+if [[ "$PLATFORM_NAME" == linux-* ]]; then
+  [[ "$(uname -s)" == "Linux" ]] || die "'$PLATFORM_NAME' must be built on Linux."
+  case "$PLATFORM_NAME:$(uname -m)" in
+    linux-x64:x86_64|linux-arm64:aarch64|linux-arm64:arm64) ;;
+    *) die "'$PLATFORM_NAME' must be built on a matching Linux machine." ;;
+  esac
+fi
+
 log "Platform: $PLATFORM_NAME"
 
 # Apply the DXC source patch for building as a static library.
