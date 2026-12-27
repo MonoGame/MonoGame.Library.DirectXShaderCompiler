@@ -25,10 +25,10 @@ jobs:
             os: windows-11-arm
             os_archs: ""
           - name: linux-x64
-            os: ubuntu-24.04
+            os: ubuntu-22.04
             os_archs: ""
           - name: linux-arm64
-            os: ubuntu-24.04-arm
+            os: ubuntu-22.04-arm
             os_archs: ""
           - name: osx-universal
             os: macos-latest
